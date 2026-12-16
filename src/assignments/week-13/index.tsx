@@ -39,9 +39,12 @@ function parseData(csv: string): Point[] {
   const years = new Map<number, Map<number, number[]>>();
   for (const line of lines.slice(1)) {
     const row = cells(line);
-    const date = /^(\d{4})-(\d{2})-\d{2}$/.exec(row[indexes[0]] || '');
-    if (!date) continue;
-    const year = Number(date[1]), month = Number(date[2]);
+    const rawDate = row[indexes[0]] || '';
+    const iso = /^(\d{4})-(\d{1,2})-\d{1,2}$/.exec(rawDate);
+    const us = /^(\d{1,2})\/\d{1,2}\/(\d{4})$/.exec(rawDate);
+    if (!iso && !us) continue;
+    const year = Number(iso ? iso[1] : us![2]);
+    const month = Number(iso ? iso[2] : us![1]);
     if (month < 1 || month > 12) continue;
     const values = indexes.slice(1).map(i => {
       const s = row[i];
@@ -123,61 +126,3 @@ export function Week13() {
         const points = parseData(csv);
         if (!points.some(p => valid(p.cpi))) throw new Error('No complete annual CPI measurements found.');
         if (!cancelled) setData(points);
-      })
-      .catch(e => { if (!cancelled) setError(String(e.message || e)); });
-    return () => { cancelled = true; };
-  }, []);
-
-  const period = periods[periodIndex];
-  const within = (p: Point, i: number) => p.year >= periods[i].start && p.year <= periods[i].end;
-  const points = data.filter(p => within(p,periodIndex));
-  const compare = data.filter(p => within(p,comparison));
-  const cpiPoints = points.filter(p => valid(p.cpi));
-  const inflationPoints = points.filter(p => valid(p.inflation));
-  const peak = inflationPoints.reduce<Point | undefined>((best,p) => !best || p.inflation > best.inflation ? p : best, undefined);
-  const latest = [...points].reverse().find(p => valid(p.cpi)) || points[points.length-1];
-  const current = points.find(p => p.year === selectedYear) || latest;
-  const change = cpiPoints.length > 1 ? (cpiPoints[cpiPoints.length-1].cpi / cpiPoints[0].cpi - 1) * 100 : NaN;
-
-  return <div className="et-app"><style>{`
-    .et-app{background:#071321;color:#f3f8ff;min-height:100vh;padding:30px;font-family:Inter,Arial,sans-serif;box-sizing:border-box}
-    .et-inner{max-width:1220px;margin:auto}.et-app h1{font-size:clamp(28px,4vw,46px);letter-spacing:-1.4px;margin:9px 0}
-    .et-app h2{font-size:24px;margin:0 0 12px}.et-app h3{font-size:15px;margin:0 0 7px}.et-app p{color:#b2c5db;line-height:1.6;margin:8px 0}
-    .et-app small{color:#a9bfd8;line-height:1.45}.et-kicker{font-size:12px;letter-spacing:1px;font-weight:700;color:#38bdf8}
-    .et-controls{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}.et-app button,.et-app select{background:#142740;color:#fff;border:1px solid #395572;padding:10px 13px;border-radius:8px;font:inherit;cursor:pointer}
-    .et-app button[aria-pressed=true]{background:#1767c3;border-color:#60a5fa}.et-app button:focus-visible,.et-app select:focus-visible{outline:3px solid #fbbf77;outline-offset:2px}
-    .et-card{background:#10233a;border:1px solid #2a4665;border-radius:14px;padding:17px;min-width:0}.et-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
-    .et-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}.et-value{font-size:clamp(20px,3vw,32px);font-weight:bold;margin:10px 0 3px}
-    .et-chart-head,.et-readout,.et-year{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.et-readout{background:#1b3553;border-radius:7px;padding:10px;font-size:13px}
-    .et-app a{color:#7dd3fc}.et-section{margin-top:16px}.et-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
-    .et-compare{background:#172d48;padding:15px;border-radius:9px}.et-compare p{display:flex;justify-content:space-between;gap:10px}
-    @media(max-width:850px){.et-grid,.et-comparison{grid-template-columns:1fr}.et-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.et-app{padding:16px}}
-  `}</style><main className="et-inner">
-    <div className="et-kicker">U.S. ECONOMIC INDICATORS · FRED</div>
-    <h1>Economic <span style={{color:'#38bdf8'}}>Time Machine</span></h1>
-    <p>Explore consumer prices, inflation, interest rates and retail sales across major economic periods.</p>
-    {error ? <div className="et-card" role="alert">{error}</div> : !data.length ? <div className="et-card">Loading historical data…</div> : <>
-      <nav className="et-controls" aria-label="Historical periods">{periods.map((p,i) => <button key={p.name} aria-pressed={periodIndex===i}
-        onClick={() => {setPeriod(i);setYear(null);}}>{p.name}</button>)}</nav>
-      {!current ? <div className="et-card">No observations for this period.</div> : <>
-        <section className="et-card et-year"><div><div className="et-kicker">{period.start}–{period.end} · HISTORICAL LENS</div><h2>{period.name}</h2>
-          <small>Hover over any chart or select a year to highlight all four indicators.</small></div>
-          <label>Selected year {' '}<select value={current.year} onChange={e=>setYear(Number(e.target.value))}>{points.map(p=><option key={p.year} value={p.year}>{p.year}</option>)}</select></label></section>
-        <div className="et-kpis">{metrics.map(m=><div className="et-card" key={m.key}><small>{m.name}</small><div className="et-value" style={{color:m.color}}>{format(current[m.key],m.key)}</div><small>{current.year}</small></div>)}</div>
-        <div className="et-grid">{metrics.map(m=><Chart key={m.key} points={points} metric={m} year={current.year} onYear={setYear}/>)}</div>
-        <section className="et-card et-section"><div className="et-kicker">PERIOD INSIGHTS</div><h2>What changed?</h2>
-          <p>{valid(change) ? `Between ${cpiPoints[0].year} and ${cpiPoints[cpiPoints.length-1].year}, the CPI changed by ${change.toFixed(1)}%.` : 'Insufficient complete CPI years for a change calculation.'}
-          {' '}{peak ? `The highest annual inflation in this window was ${peak.inflation.toFixed(1)}% in ${peak.year}.` : 'Annual inflation is unavailable for this period.'}</p>
-          <small>These are descriptive observations, not evidence of causation.</small></section>
-        <section className="et-card et-section"><h2>Compare economic periods</h2><label>Compare with {' '}<select value={comparison} onChange={e=>setComparison(Number(e.target.value))}>
-          {periods.map((p,i)=><option key={p.name} value={i}>{p.name}</option>)}</select></label>
-          <div className="et-comparison">{[{name:period.name,rows:points},{name:periods[comparison].name,rows:compare}].map((g,i)=><div className="et-compare" key={i}><h3>{g.name}</h3>
-            {metrics.filter(m=>m.key==='inflation'||m.key==='rate'||m.key==='retail').map(m=><p key={m.key}><span>{m.name} (mean)</span><strong style={{color:m.color}}>{format(mean(g.rows.map(p=>p[m.key])),m.key)}</strong></p>)}
-            <small>Averages use available complete annual observations.</small></div>)}</div></section>
-      </>}
-      <section className="et-card et-section"><h2>Data & methodology</h2><p>Source: Federal Reserve Bank of St. Louis (FRED): <a href="https://fred.stlouisfed.org/series/CPIAUCSL">CPIAUCSL</a>, <a href="https://fred.stlouisfed.org/series/FEDFUNDS">FEDFUNDS</a>, and <a href="https://fred.stlouisfed.org/series/RSAFS">RSAFS</a>.</p>
-        <small>Monthly observations are aggregated into annual averages only when all 12 months are available for that series. Inflation is the percentage change in annual average CPI. Retail is nominal average monthly sales in billions of dollars, not total consumption or inflation-adjusted spending. Missing values are shown as N/A and gaps, never zero-filled.</small></section>
-    </>}
-  </main></div>;
-}
-export default Week13;
